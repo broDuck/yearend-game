@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10131c">
+  <title>100만 원의 주인공</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="connection" role="status"></div>
+  <main>
+    <section id="youtube-panel" class="panel" hidden>
+      <h2>유튜브 듣기</h2>
+      <div class="actions">
+        <button id="youtube-play" type="button">유튜브 재생</button>
+        <a id="youtube-watch" target="_blank" rel="noopener">유튜브에서 열기</a>
+      </div>
+      <div id="youtube-frame"></div>
+    </section>
+    <div id="app"><div class="loading">CHAMPIONSHIP · 접속 중</div></div>
+  </main>
+  <div id="toast" role="status"></div>
+  <noscript>게임을 실행하려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
+  <script>
+    const loading = document.querySelector('#app .loading');
+    if (location.protocol === 'file:') {
+      loading.textContent = '게임 서버를 실행하고 터미널에 표시된 참가자 주소를 열어 주세요.';
+    } else {
+      const script = document.createElement('script');
+      script.src = '/app.js';
+      script.onerror = () => {
+        loading.textContent = '게임 스크립트를 불러오지 못했습니다. 게임 서버에서 출력된 접속 주소를 확인해 주세요.';
+      };
+      document.body.append(script);
+    }
+  </script>
+</body>
+</html>
