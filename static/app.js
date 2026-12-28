@@ -23,10 +23,11 @@ let countdownEnd=null;
 let pairPick=[];
 let reaction=null;
 let pressedAt=null;
+let tap=null;
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2});
 const phases={lobby:'참가자 입장',round_intro:'라운드 안내',ready:'문제 준비',open:'답변 접수 중',reveal:'정답 공개',finished:'경기 종료'};
-const labels={price:'가격 추리',music:'음악',memory:'기억력',stopwatch:'시간 감각',unique:'심리전',auction:'전략',drama:'드라마 초성',person:'인물',reaction:'반응속도'};
+const labels={price:'가격 추리',music:'음악',memory:'기억력',stopwatch:'시간 감각',unique:'심리전',auction:'전략',drama:'드라마 초성',person:'인물',reaction:'반응속도',tap:'연타'};
 const roundRules={
  price:['상품 사진과 이름을 보고 판매가를 원 단위로 입력하세요.','문제마다 오차가 작은 순서로 1위 3점, 2위 2점, 3위 1점을 받습니다.'],
  music:['같은 지점부터 1초, 2초, 5초씩 차례로 듣습니다. 매번 답변 기회가 있습니다.','처음 맞힌 단계에 따라 1차 3점, 2차 2점, 3차 1점입니다. 한 번 맞히면 그 문제는 끝입니다.'],
@@ -36,6 +37,7 @@ const roundRules={
  auction:['100 입찰 포인트로 시작합니다. 낸 입찰액은 낙찰 여부와 관계없이 모두 차감됩니다.','가장 높게 입찰한 사람이 문제 점수를 받습니다. 0 포인트 입찰은 낙찰되지 않습니다.'],
  drama:['초성이 나오면 20초 안에 드라마 제목을 적으세요. 10초가 지나면 가운데 글자 하나를 힌트로 공개합니다. 띄어쓰기는 자유입니다.','힌트가 나오기 전에 맞히면 3점, 나온 뒤에 맞히면 2점을 받습니다.'],
  reaction:['각자 시작을 누른 뒤, 빨간색이 초록색으로 바뀌는 즉시 누르세요. 초록색 전에 누르면 해당 시도는 0점입니다.','매 시도에서 반응이 빠른 순으로 1위 5점, 2위 3점, 3위 1점을 받습니다.'],
+ tap:['각자 시작을 누르면 3, 2, 1 다음에 바로 시작합니다. 시간이 끝날 때까지 화면 아무 곳이나 최대한 많이 터치하세요. 여러 손가락을 써도 되고, 끝나면 자동으로 제출됩니다.','터치 수가 많은 순서로 3위까지 점수를 받습니다. 시간이 길수록 1위 배점이 높습니다.'],
  person:['60초 동안 각자 사진 속 인물 이름을 적으세요. 제출하거나 패스하면 다음 사진으로 넘어갑니다.','정답 +1점, 오답 −1점입니다. 패스는 3번까지 가능하며 점수는 0점입니다.']
 };
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',3000);}
@@ -72,6 +74,7 @@ async function poll(){
   const s=await api('/api/state');
   if(role==='player'&&requestedToken!==playerToken)return;
   if(s.key!==key||s.phase!=='open')resetReaction();
+  if(tap&&(s.key!==tap.key||s.phase!=='open'))stopTap('접수가 마감되었습니다.');
   if(s.key!==key||s.phase==='lobby'){
    key=s.key||'';selected.clear();started=null;measured=null;
    if(s.mode!=='music'||s.r!==state?.r||s.q!==state?.q)audioFile=null;
@@ -402,13 +405,13 @@ function roundIntro(s){
   <div class="status"><span>라운드 ${s.r+1} / ${s.rounds.length}</span><span>${round.count}문제 · 최대 ${round.maxPoints}점${round.answerTimeLimit?` · ${round.mode==='person'?'전체':'입력'} ${round.answerTimeLimit}초`:''}</span></div>
   <h1 class="question">${E(round.title)}</h1>
   <dl class="round-rules"><div><dt>하는 방법</dt><dd>${E(play)}</dd></div><div><dt>점수 받는 법</dt><dd>${E(score)}</dd></div></dl>
-  ${['price','memory','stopwatch','reaction'].includes(round.mode)?'<p class="small">기록이 같으면 공동 순위로 같은 점수를 받습니다.</p>':round.mode==='auction'?'<p class="small">공동 최고 입찰자는 모두 문제 점수를 받습니다.</p>':''}
+  ${['price','memory','stopwatch','reaction','tap'].includes(round.mode)?'<p class="small">기록이 같으면 공동 순위로 같은 점수를 받습니다.</p>':round.mode==='auction'?'<p class="small">공동 최고 입찰자는 모두 문제 점수를 받습니다.</p>':''}
   ${round.hasPractice?'<p class="muted">본게임 전에 연습게임을 한 번 진행합니다. 연습 점수는 순위에 반영되지 않습니다.</p>':''}
   ${role==='host'?`<div class="actions"><button data-action="advance">${round.hasPractice?'연습게임 열기':'첫 문제 열기'} →</button><button class="danger" data-action="reset">초기화</button></div>`:`<p class="muted">진행자가 ${round.hasPractice?'연습게임을':'첫 문제를'} 열면 시작합니다.</p>`}
  </section>`;
  return rounds(s)+(role==='player'?main+board(s):`<div class="grid"><div>${main}</div>${board(s)}</div>`);
 }
-function instruction(s){const q=s.question;return {price:'판매가를 원 단위로 입력하세요.',music:'들려주는 노래의 제목을 적으세요.',drama:'초성에 맞는 드라마 제목을 적으세요.',reaction:'각자 기기에서 초록색이 뜨는 순간 누르세요.',memory:s.phase==='ready'?'물건을 기억하세요. 답변 접수 때 목록이 사라집니다.':'기억나는 물건을 모두 선택하세요. 틀린 선택은 맞힌 개수에서 뺍니다.',stopwatch:`시작 버튼을 누른 뒤 화면을 보지 않고 ${q.target}초에 정지하세요.`,unique:'1~30 중 다른 사람과 겹치지 않는 가장 작은 숫자를 고르세요.',auction:'남은 예산으로 비밀 입찰하세요. 제출한 입찰액은 모두 차감됩니다.'}[s.mode];}
+function instruction(s){const q=s.question;return {price:'판매가를 원 단위로 입력하세요.',music:'들려주는 노래의 제목을 적으세요.',drama:'초성에 맞는 드라마 제목을 적으세요.',reaction:'각자 기기에서 초록색이 뜨는 순간 누르세요.',tap:`${q.seconds}초 동안 화면을 최대한 많이 터치하세요.`,memory:s.phase==='ready'?'물건을 기억하세요. 답변 접수 때 목록이 사라집니다.':'기억나는 물건을 모두 선택하세요. 틀린 선택은 맞힌 개수에서 뺍니다.',stopwatch:`시작 버튼을 누른 뒤 화면을 보지 않고 ${q.target}초에 정지하세요.`,unique:'1~30 중 다른 사람과 겹치지 않는 가장 작은 숫자를 고르세요.',auction:'남은 예산으로 비밀 입찰하세요. 제출한 입찰액은 모두 차감됩니다.'}[s.mode];}
 function question(s){
  const q=s.question, stage=s.musicStage;
  const points=q.rankPoints?q.rankPoints.map((value,index)=>`${index+1}위 ${fmt(value)}점`).join(' · '):
@@ -417,11 +420,11 @@ function question(s){
  const bar=s.practice?'':`<div class="bar"><span style="width:${(s.q+1)/s.rounds[s.r].count*100}%"></span></div>`;
  return `<div class="status"><span>ROUND ${String(s.r+1).padStart(2,'0')} / ${s.rounds.length} · ${E(labels[s.mode])}</span><span>${progress}</span></div>${bar}<div class="question-meta"><div class="eyebrow">${E(s.roundTitle)}</div>${s.mode==='music'&&!stage?'':`<span class="question-points">${points}</span>`}</div>${countdown(s)}<h1 class="question" id="question-prompt">${promptHtml(q)}</h1>${s.mode==='drama'&&s.phase==='open'?`<p id="clue-note" class="clue-note" role="status"${q.clue?'':' hidden'}>힌트! 가운데 글자 하나를 공개했습니다.</p>`:''}${q.hint?`<p class="muted">${E(q.hint)}</p>`:''}${questionPhoto(q)}<p class="muted">${E(instruction(s))}</p>${s.mode==='memory'&&s.phase==='ready'?`<div class="memory">${q.items.map(i=>`<div>${E(i)}</div>`).join('')}</div>`:''}`;
 }
-function answerLabel(s,v){if(v===null||v===undefined)return '미제출';if(Array.isArray(v))return v.join(', ');if(s.mode==='price')return fmt(v)+'원';if(s.mode==='stopwatch')return Number(v).toFixed(3)+'초';if(s.mode==='reaction')return v==='early'?'부정 출발':fmt(v)+' ms';return String(v);}
+function answerLabel(s,v){if(v===null||v===undefined)return '미제출';if(Array.isArray(v))return v.join(', ');if(s.mode==='price')return fmt(v)+'원';if(s.mode==='stopwatch')return Number(v).toFixed(3)+'초';if(s.mode==='tap')return fmt(v)+'번';if(s.mode==='reaction')return v==='early'?'부정 출발':fmt(v)+' ms';return String(v);}
 function result(s){
  const r=s.result, person=s.mode==='person';
- return `<section class="panel"><div class="eyebrow">${s.practice?'연습 결과 · 순위 미반영':person?'인물 퀴즈 결과':s.mode==='reaction'?'반응속도 결과':'RESULT · 정답 공개'}</div>
- ${person&&!s.practice?'':`<div class="big">${s.mode==='reaction'&&r.correct!==null?'최고 기록 ':''}${E(r.correct===null?'해당 없음':answerLabel(s,r.correct))}</div>`}
+ return `<section class="panel"><div class="eyebrow">${s.practice?'연습 결과 · 순위 미반영':person?'인물 퀴즈 결과':s.mode==='reaction'?'반응속도 결과':s.mode==='tap'?'연타 결과':'RESULT · 정답 공개'}</div>
+ ${person&&!s.practice?'':`<div class="big">${['reaction','tap'].includes(s.mode)&&r.correct!==null?'최고 기록 ':''}${E(r.correct===null?'해당 없음':answerLabel(s,r.correct))}</div>`}
  ${questionPhoto({image:r.image,prompt:`${r.correct} 작품 썸네일`})}
  ${r.rows.map(v=>`<div class="resultline"><span class="name">${E(v.name)}</span><span>${person?'':`${E(answerLabel(s,v.answer))}<br>`}<span class="small">${E(v.detail)}</span></span><strong>${v.gain>=0?'+':''}${fmt(v.gain)}점</strong></div>`).join('')}</section>`;
 }
@@ -430,7 +433,7 @@ function hostControls(s){
  const stage=s.musicStage;
  const person=s.mode==='person';
  const openLabel=person?`${s.practice?'연습 ':''}${s.person.timeLimit}초 시작`:stage?`${s.practice?'연습 ':''}${stage.number}차 답변 접수 시작`:s.practice?'연습 답변 접수 시작':'답변 접수 시작';
- const closeLabel=person?'인물 퀴즈 마감 · 점수 공개':s.mode==='reaction'?'접수 마감 · 기록 공개':stage&&!stage.last?`${stage.number}차 답변 마감`:'접수 마감 · 정답 공개';
+ const closeLabel=person?'인물 퀴즈 마감 · 점수 공개':['reaction','tap'].includes(s.mode)?'접수 마감 · 기록 공개':stage&&!stage.last?`${stage.number}차 답변 마감`:'접수 마감 · 정답 공개';
  const more=!person&&s.q+1<s.rounds[s.r].count;
  const next=s.practice?'본게임 첫 문제 열기':more?'다음 문제':s.r+1<s.rounds.length?'다음 라운드 안내':'최종 결과 보기';
  const btn=s.phase==='ready'?`<button data-action="open">${openLabel}</button>`:s.phase==='open'?`<button data-action="close">${closeLabel}</button>`:`<button data-action="advance">${next} →</button>`;
@@ -497,8 +500,72 @@ function recordReaction(){
   if(reaction===attempt&&state?.phase==='open'&&!state.me.submitted)render();
  });
 }
-function playerInput(s){if(s.me.submitted)return `<div class="notice">✓ 제출 완료<br>${E(answerLabel(s,s.me.answer))}<br><span class="small">${s.mode==='reaction'?'기록 공개를 기다려 주세요.':s.musicStage&&!s.musicStage.last?'이번 답변을 마감할 때까지 기다려 주세요.':'정답 공개를 기다려 주세요.'}</span></div>`;
+// 연타 화면은 #app 밖에 띄운다. 폴링으로 화면을 다시 그려도 터치 수가 유지되고, 아래 버튼이 눌리지 않는다.
+const TAP_COUNTDOWN=3000, TAP_QUIET=700;
+function tapInput(s){
+ if(!tap||tap.key!==s.key)return '<button type="button" class="reaction-pad" id="tap-start">시작</button><p class="small center">누르면 3초 뒤에 시작합니다.</p>';
+ if(tap.done)return `<div class="notice">${E(answerLabel(s,tap.count))}</div><button type="button" class="secondary" id="tap-retry">기록 제출</button>`;
+ return '<div class="notice">측정 중입니다.</div>';
+}
+function startTap(){
+ if(tap||$('#tap-pad')||state?.phase!=='open'||state.me?.submitted)return;
+ const now=performance.now(), pad=document.createElement('div');
+ pad.id='tap-pad';
+ pad.innerHTML='<div class="tap-time"></div><div class="tap-count"></div><div class="tap-note"></div>';
+ tap={key:state.key,count:0,startAt:now+TAP_COUNTDOWN,endAt:now+TAP_COUNTDOWN+state.question.seconds*1000,done:false,closed:false,touchedAt:now,pad};
+ const attempt=tap;
+ // 확대, 스크롤, 길게 누르기, 글자 선택과 뒤따르는 클릭을 막는다. 터치마다 pointerdown이 한 번씩 온다.
+ for(const type of ['touchstart','touchmove','touchend','contextmenu','selectstart','dblclick','gesturestart'])pad.addEventListener(type,e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+ pad.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  const at=performance.now();
+  attempt.touchedAt=at;
+  if(attempt.done||attempt.closed||at<attempt.startAt||at>=attempt.endAt)return;
+  attempt.count++;
+  paintTap(attempt);
+ });
+ document.body.append(pad);
+ attempt.timer=setInterval(()=>tickTap(attempt),50);
+ tickTap(attempt);
+ render();
+}
+function paintTap(attempt){
+ const now=performance.now(), waiting=now<attempt.startAt, [time,count,note]=attempt.pad.children;
+ const set=(el,text)=>{if(el.textContent!==text)el.textContent=text;};
+ attempt.pad.dataset.stage=attempt.done||attempt.closed?'end':waiting?'wait':'go';
+ set(time,attempt.done||attempt.closed?'끝!':waiting?'준비':`${(Math.max(0,attempt.endAt-now)/1000).toFixed(1)}초`);
+ set(count,waiting&&!attempt.closed?String(Math.ceil((attempt.startAt-now)/1000)):String(attempt.count));
+ set(note,attempt.closed||(attempt.done?'손을 떼면 닫힙니다.':waiting?'숫자가 사라지면 터치하세요!':'화면 아무 곳이나 터치!'));
+}
+function tickTap(attempt){
+ const now=performance.now();
+ if(!attempt.done&&!attempt.closed&&now>=attempt.endAt){
+  attempt.done=true;
+  attempt.endedAt=now;
+  submitTap(attempt);
+ }
+ paintTap(attempt);
+ // 시간이 끝난 뒤에도 두드리던 손가락이 다음 화면의 버튼을 누르지 않도록, 터치가 멎은 뒤에 닫는다.
+ if((attempt.done||attempt.closed)&&now-Math.max(attempt.touchedAt,attempt.endedAt)>=TAP_QUIET){
+  clearInterval(attempt.timer);
+  attempt.pad.remove();
+ }
+}
+function submitTap(attempt){
+ submit(attempt.count).finally(()=>{
+  if(tap===attempt&&state?.phase==='open'&&!state.me?.submitted)render();
+ });
+}
+function stopTap(message){
+ const attempt=tap;
+ tap=null;
+ if(attempt.done)return;
+ attempt.closed=message;
+ attempt.endedAt=performance.now();
+}
+function playerInput(s){if(s.me.submitted)return `<div class="notice">✓ 제출 완료<br>${E(answerLabel(s,s.me.answer))}<br><span class="small">${['reaction','tap'].includes(s.mode)?'기록 공개를 기다려 주세요.':s.musicStage&&!s.musicStage.last?'이번 답변을 마감할 때까지 기다려 주세요.':'정답 공개를 기다려 주세요.'}</span></div>`;
  if(s.mode==='reaction')return reactionInput(s);
+ if(s.mode==='tap')return tapInput(s);
  if(s.mode==='memory')return `<div class="choices">${s.question.choices.map(x=>`<button type="button" class="choice ${selected.has(x)?'selected':''}" data-choice="${E(x)}">${E(x)}</button>`).join('')}</div><button class="full" id="memorysubmit">${selected.size}개 선택 · 제출</button>`;
  if(s.mode==='stopwatch')return `<div class="center"><div class="big">${measured!==null?measured.toFixed(3)+'초':started!==null?'측정 중…':'00.000'}</div>${measured!==null?'<button class="stop" id="stopsend">측정값 제출</button>':`<button class="stop" id="stopbtn">${started!==null?'STOP · 정지':'START · 시작'}</button>`}<div class="small">측정은 한 번만 할 수 있습니다.</div></div>`;
  const num=!['music','drama'].includes(s.mode);const extra=s.mode==='auction'?`<p class="warn">남은 입찰 포인트: ${s.me.budget} P</p>`:'';
@@ -554,6 +621,8 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  else if(b.id==='stopbtn'){if(started===null){started=performance.now();}else{measured=(performance.now()-started)/1000;}render();}
  else if(b.id==='stopsend')submit(measured);
  else if(b.id==='reaction-start')startReaction();
+ else if(b.id==='tap-start')startTap();
+ else if(b.id==='tap-retry')submitTap(tap);
  else if(b.id==='reaction-tap'&&e.detail===0)recordReaction();
  else if(b.id==='reaction-retry')submit(reaction.value);
  else if(b.id==='copyurl'){const inviteUrl=state.inviteUrl;if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(inviteUrl).then(()=>toast('주소 복사 완료')).catch(()=>prompt('초대 주소',inviteUrl));else prompt('초대 주소',inviteUrl);}
