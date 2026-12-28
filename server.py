@@ -11,6 +11,8 @@ STANDARD_RANK_POINTS = (3, 2, 1)
 MUSIC_STAGES = ((1, 3), (2, 2), (5, 1))
 ANSWER_TIME_LIMITS = {'price': 10, 'music': 10, 'unique': 10, 'auction': 10, 'drama': 20}
 CLUE_POINT_CUT = 1
+# 힌트가 참가자 화면에 도착하기까지 걸리는 시간. 이 안에 받은 답변은 힌트 전 점수로 인정합니다.
+CLUE_GRACE = 1
 PERSON_TIME_LIMIT = 60
 PERSON_PASS_LIMIT = 3
 PERSON_QUESTION_LIMIT = 25
@@ -120,11 +122,11 @@ class Game:
             return self.round()['practice']
         index = self.drama_order[self.q] if self.drama_order else self.q
         return self.round()['questions'][index]
-    def open_clue(self):
+    def open_clue(self, delay=0):
         """드라마 답변 시간이 절반 지났을 때의 힌트. 공개 전이거나 힌트가 없으면 None."""
         if self.phase != 'open' or self.round()['mode'] != 'drama' or self.answer_deadline is None:
             return None
-        if time.time() < self.answer_deadline - ANSWER_TIME_LIMITS['drama'] / 2:
+        if time.time() < self.answer_deadline - ANSWER_TIME_LIMITS['drama'] / 2 + delay:
             return None
         return drama_clue(self.question())
     def answer_key(self, token=''):
@@ -316,7 +318,7 @@ class Game:
             if not isinstance(value, str) or not 1 <= len(value.strip()) <= 120:
                 raise ValueError('곡 제목을 입력하세요.' if mode == 'music' else '드라마 제목을 입력하세요.')
             value=value.strip()
-            if self.open_clue(): self.after_clue.append(pid)
+            if self.open_clue(CLUE_GRACE): self.after_clue.append(pid)
         self.answers[pid]=value; self.version+=1
 
     def submit_person(self, pid, value, skip):
@@ -356,7 +358,7 @@ class Game:
             accepted = {norm(title) for title in q['answers']}
             gains = {p: clue_points(q) if p in self.after_clue else question_points(q)
                      for p, title in ans.items() if norm(title) in accepted}
-            detail = {p: '오답' if p not in gains else '힌트 뒤 정답' if p in self.after_clue else '정답' for p in ans}
+            detail = {p: '오답' if p not in gains else '힌트 뒤 정답' if gains[p] < question_points(q) else '정답' for p in ans}
             self.reveal(q['answers'][0], ans, gains, detail)
             if 'revealImage' in q:
                 self.result['image'] = q['revealImage']
@@ -466,7 +468,8 @@ class Game:
                 question['prompt'] = '답변 접수를 시작하면 초성이 공개됩니다.'
                 question.pop('hint', None)
             if mode == 'drama' and drama_clue(q):
-                question['cluePoints'] = clue_points(q)
+                if clue_points(q) < question_points(q):
+                    question['cluePoints'] = clue_points(q)
                 clue = self.open_clue()
                 if clue:
                     question['clue'] = clue

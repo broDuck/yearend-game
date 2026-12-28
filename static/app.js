@@ -129,12 +129,13 @@ function paintCountdown(){
 }
 // 입력 중에 화면을 다시 그리면 조합 중인 한글이 끊기므로, 같은 문제에 답을 쓰는 동안에는 미룬다.
 function typing(s){
- return s.phase==='open'&&s.key===renderKey&&!!s.me&&!s.me.submitted&&document.activeElement?.id==='answer';
+ return s.phase==='open'&&s.answerTimeLeftMs!==0&&s.key===renderKey&&!!s.me&&!s.me.submitted&&document.activeElement?.id==='answer';
 }
 function promptHtml(q){
  if(!q.clue)return E(q.prompt);
  const {index,letter}=q.clue;
- return `${E(q.prompt.slice(0,index))}<mark class="clue">${E(letter)}</mark>${E(q.prompt.slice(index+1))}`;
+ const text=Array.from(q.prompt);
+ return `${E(text.slice(0,index).join(''))}<mark class="clue">${E(letter)}</mark>${E(text.slice(index+1).join(''))}`;
 }
 function paintClue(s){
  const title=$('#question-prompt');
@@ -411,7 +412,7 @@ function question(s){
   stage?`${stage.number}차 · ${stage.seconds}초 듣기 · ${stage.points}점`:q.cluePoints?`${fmt(q.points)}점 · 힌트 뒤 ${fmt(q.cluePoints)}점`:`${fmt(q.points)}점 문제`;
  const progress=s.practice?'연습게임':`문제 ${s.q+1} / ${s.rounds[s.r].count}`;
  const bar=s.practice?'':`<div class="bar"><span style="width:${(s.q+1)/s.rounds[s.r].count*100}%"></span></div>`;
- return `<div class="status"><span>ROUND ${String(s.r+1).padStart(2,'0')} / ${s.rounds.length} · ${E(labels[s.mode])}</span><span>${progress}</span></div>${bar}<div class="question-meta"><div class="eyebrow">${E(s.roundTitle)}</div>${s.mode==='music'&&!stage?'':`<span class="question-points">${points}</span>`}</div>${countdown(s)}<h1 class="question" id="question-prompt">${promptHtml(q)}</h1>${s.mode==='drama'?`<p id="clue-note" class="clue-note" role="status"${q.clue?'':' hidden'}>힌트! 가운데 글자 하나를 공개했습니다.</p>`:''}${q.hint?`<p class="muted">${E(q.hint)}</p>`:''}${questionPhoto(q)}<p class="muted">${E(instruction(s))}</p>${s.mode==='memory'&&s.phase==='ready'?`<div class="memory">${q.items.map(i=>`<div>${E(i)}</div>`).join('')}</div>`:''}`;
+ return `<div class="status"><span>ROUND ${String(s.r+1).padStart(2,'0')} / ${s.rounds.length} · ${E(labels[s.mode])}</span><span>${progress}</span></div>${bar}<div class="question-meta"><div class="eyebrow">${E(s.roundTitle)}</div>${s.mode==='music'&&!stage?'':`<span class="question-points">${points}</span>`}</div>${countdown(s)}<h1 class="question" id="question-prompt">${promptHtml(q)}</h1>${s.mode==='drama'&&s.phase==='open'?`<p id="clue-note" class="clue-note" role="status"${q.clue?'':' hidden'}>힌트! 가운데 글자 하나를 공개했습니다.</p>`:''}${q.hint?`<p class="muted">${E(q.hint)}</p>`:''}${questionPhoto(q)}<p class="muted">${E(instruction(s))}</p>${s.mode==='memory'&&s.phase==='ready'?`<div class="memory">${q.items.map(i=>`<div>${E(i)}</div>`).join('')}</div>`:''}`;
 }
 function answerLabel(s,v){if(v===null||v===undefined)return '미제출';if(Array.isArray(v))return v.join(', ');if(s.mode==='price')return fmt(v)+'원';if(s.mode==='stopwatch')return Number(v).toFixed(3)+'초';if(s.mode==='reaction')return v==='early'?'부정 출발':fmt(v)+' ms';return String(v);}
 function result(s){
