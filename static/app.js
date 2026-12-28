@@ -99,6 +99,7 @@ async function poll(){
   if(e.status===403){
    if(role==='player'&&requestedToken!==playerToken)return;
    if(role==='player'&&playerToken)clearPlayerToken();
+   if(tap)stopTap('게임이 초기화되었습니다.');
    state=null;
    countdownEnd=null;
    loadPhoto();
@@ -622,9 +623,9 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  else if(b.id==='stopsend')submit(measured);
  else if(b.id==='reaction-start')startReaction();
  else if(b.id==='tap-start')startTap();
- else if(b.id==='tap-retry')submitTap(tap);
+ else if(b.id==='tap-retry'){if(tap)submitTap(tap);}
  else if(b.id==='reaction-tap'&&e.detail===0)recordReaction();
- else if(b.id==='reaction-retry')submit(reaction.value);
+ else if(b.id==='reaction-retry'){if(reaction)submit(reaction.value);}
  else if(b.id==='copyurl'){const inviteUrl=state.inviteUrl;if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(inviteUrl).then(()=>toast('주소 복사 완료')).catch(()=>prompt('초대 주소',inviteUrl));else prompt('초대 주소',inviteUrl);}
  else if(b.id==='playaudio'&&(audioFile||state.hostAudio))playLocalClip();
  else if(b.id==='export'){const s=state;const csv=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';const couple=p=>{const c=s.couples.find(c=>c.members.some(m=>m.name===p.name));return c?[c.name,c.total]:['번외',''];};const rows=[['이름','누적점수',...s.history.map(r=>r.title),...(s.coupleMode?['부부','부부 합계']:[])],...s.board.map(p=>[p.name,p.total,...s.history.map(r=>r.awards[p.name]??0),...(s.coupleMode?couple(p):[])])];const u=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='yearend-results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}

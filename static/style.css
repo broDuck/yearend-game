@@ -64,3 +64,4 @@
 .tap-time{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
 .tap-count{font-size:clamp(96px,34vw,220px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
 .tap-note{font-size:18px;font-weight:650}
+#toast,#connection{z-index:11;pointer-events:none}
