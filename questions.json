@@ -150,6 +150,13 @@
       {"prompt":"첫 번째 반응속도 도전", "rankPoints":[5,3,1]},
       {"prompt":"두 번째 반응속도 도전", "rankPoints":[5,3,1]},
       {"prompt":"마지막 반응속도 도전", "rankPoints":[5,3,1]}
+    ]},
+    {"title":"연타 대결", "mode":"tap",
+     "practice":{"prompt":"5초 연습! 최대한 많이 터치하세요!", "seconds":5},
+     "questions":[
+      {"prompt":"5초 연타!", "rankPoints":[4,3,1], "seconds":5},
+      {"prompt":"10초 연타!", "rankPoints":[5,3,2], "seconds":10},
+      {"prompt":"15초 연타!", "rankPoints":[6,4,2], "seconds":15}
     ]}
   ]
 }

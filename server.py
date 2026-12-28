@@ -13,6 +13,8 @@ ANSWER_TIME_LIMITS = {'price': 10, 'music': 10, 'unique': 10, 'auction': 10, 'dr
 CLUE_POINT_CUT = 1
 # 힌트가 참가자 화면에 도착하기까지 걸리는 시간. 이 안에 받은 답변은 힌트 전 점수로 인정합니다.
 CLUE_GRACE = 1
+# 열 손가락으로도 내기 어려운 초당 터치 수. 넘으면 잘못된 기록으로 봅니다.
+TAPS_PER_SECOND_LIMIT = 100
 PERSON_TIME_LIMIT = 60
 PERSON_PASS_LIMIT = 3
 PERSON_QUESTION_LIMIT = 25
@@ -38,7 +40,7 @@ def finite_number(v):
 def rank_points(question, mode):
     if mode in ('price', 'unique'):
         return STANDARD_RANK_POINTS
-    if mode in ('memory', 'stopwatch', 'reaction'):
+    if mode in ('memory', 'stopwatch', 'reaction', 'tap'):
         return question.get('rankPoints', STANDARD_RANK_POINTS)
     return ()
 
@@ -299,6 +301,12 @@ class Game:
         if mode == 'reaction':
             if value != 'early' and (type(value) is not int or not 0 <= value <= 60000):
                 raise ValueError('반응속도 측정값이 유효하지 않습니다.')
+        elif mode == 'tap':
+            seconds = self.question()['seconds']
+            if type(value) is not int or not 0 <= value <= seconds * TAPS_PER_SECOND_LIMIT:
+                raise ValueError('터치 수가 유효하지 않습니다.')
+            if time.time() - self.opened < seconds:
+                raise ValueError('아직 제한 시간이 끝나지 않았습니다.')
         elif mode in ('price','unique','auction','stopwatch'):
             v=finite_number(value)
             if mode!='stopwatch' and not v.is_integer(): raise ValueError('정수를 입력하세요.')
@@ -371,6 +379,10 @@ class Game:
             scores = {p: -v for p, v in ans.items() if v != 'early'}
             correct = -max(scores.values()) if scores else None
             detail = {p: '초록색 전에 누름' if v == 'early' else '유효 기록' for p, v in ans.items()}
+        elif mode == 'tap':
+            scores = {p: v for p, v in ans.items() if v}
+            correct = max(scores.values(), default=None)
+            detail = {p: f"초당 {v / q['seconds']:.1f}번" for p, v in ans.items()}
         elif mode=='unique':
             counts = Counter(ans.values())
             correct = min((v for v, count in counts.items() if count == 1), default=None)
@@ -512,7 +524,7 @@ def load_config(path):
                    for names in prizes.values())):
         raise ValueError('상품은 solo와 couple에 1위부터 최대 3개까지 적어 주세요.')
     for r in c['rounds']:
-        mode=r['mode']; assert mode in ('price','music','memory','stopwatch','unique','auction','person','drama','reaction') and r['questions'] and r['title']
+        mode=r['mode']; assert mode in ('price','music','memory','stopwatch','unique','auction','person','drama','reaction','tap') and r['questions'] and r['title']
         if 'drawCount' in r and (mode != 'drama' or type(r['drawCount']) is not int
                                  or not 1 <= r['drawCount'] <= len(r['questions'])):
             raise ValueError('드라마 출제 수는 등록된 문제 수 이내의 양의 정수여야 합니다.')
@@ -522,7 +534,7 @@ def load_config(path):
             points = question_points(q)
             if type(points) is not int or points < 1:
                 raise ValueError('문제 배점은 양의 정수여야 합니다.')
-            if mode in ('memory', 'stopwatch', 'reaction') and 'rankPoints' in q:
+            if mode in ('memory', 'stopwatch', 'reaction', 'tap') and 'rankPoints' in q:
                 awards = q['rankPoints']
                 if (not isinstance(awards, list) or len(awards) != 3
                         or any(type(value) is not int for value in awards)
@@ -546,6 +558,8 @@ def load_config(path):
                         raise ValueError('음악 문제의 YouTube 영상 ID나 시작 시각이 잘못되었습니다.')
             if mode=='memory': assert len(set(q['items']))==len(q['items']) and set(q['items'])<=set(q['choices']) and len(q['choices'])<=30
             if mode=='stopwatch': assert 1<=q['target']<=60
+            if mode == 'tap' and (type(q.get('seconds')) is not int or not 1 <= q['seconds'] <= 60):
+                raise ValueError('연타 문제의 seconds는 1~60 사이의 정수여야 합니다.')
             if mode=='person':
                 if (not isinstance(q.get('image'), str)
                         or not re.fullmatch(r'/images/person-[0-9]+\.(?:jpg|jpeg|png|webp)', q['image'])

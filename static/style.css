@@ -57,3 +57,11 @@
 .clue-note[hidden]{display:block;visibility:hidden}
 .clue-note{margin:0 0 12px;color:var(--gold);font-weight:750}
 .screen .clue-note{font-size:22px}
+#tap-pad{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#1d5b45;color:#fff;cursor:pointer;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#tap-pad[data-stage="wait"]{background:#293346}
+#tap-pad[data-stage="end"]{background:#3a3020}
+#tap-pad>*{pointer-events:none}
+.tap-time{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.tap-count{font-size:clamp(96px,34vw,220px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+.tap-note{font-size:18px;font-weight:650}
+#toast,#connection{z-index:11;pointer-events:none}
