@@ -1,5 +1,7 @@
 {
-  "title": "100만 원의 주인공",
+  "title": "부부전쟁",
+  "subtitle": "지면 님탓",
+  "prizes": {"solo":[], "couple":[]},
   "rounds": [
     {"title":"가격을 맞혀라", "mode":"price",
      "practice":{"prompt":"가상 상점에서 판매하는 500mL 보온병의 가격은?", "hint":"연습용으로 정한 판매가입니다.", "answer":12900},

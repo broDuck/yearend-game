@@ -66,7 +66,8 @@ class Game:
                     'rounds', 'result', 'version', 'opened')
     state_fields = (*legacy_fields, 'invite', 'screen', 'pending',
                     'music_stage', 'music_awards', 'music_submissions', 'answer_deadline',
-                    'person_order', 'person_runs', 'practice', 'drama_order')
+                    'person_order', 'person_runs', 'practice', 'drama_order',
+                    'couple_mode', 'couples')
 
     def __init__(self,config):
         self.lock=threading.RLock(); self.host=secrets.token_urlsafe(24); self.config=config
@@ -89,6 +90,8 @@ class Game:
         self.person_runs = {}
         self.drama_order = []
         self.practice = False
+        self.couple_mode = False
+        self.couples = []
     def reset_question(self):
         self.answers = {}
         self.result = None
@@ -148,10 +151,33 @@ class Game:
             self.players[token] = {'name': self.pending[token]['name'], 'total': 0, 'budget': 100}
         del self.pending[token]
 
+    def pair(self, names):
+        if self.phase != 'lobby' or not self.couple_mode:
+            raise ValueError('대기실에서 부부 모드를 켠 뒤에 묶을 수 있습니다.')
+        if not isinstance(names, list) or len(names) != 2 or names[0] == names[1]:
+            raise ValueError('서로 다른 참가자 두 명을 고르세요.')
+        tokens = {p['name']: token for token, p in self.players.items()}
+        if any(not isinstance(name, str) or name not in tokens for name in names):
+            raise ValueError('참가자를 찾을 수 없습니다.')
+        members = [tokens[name] for name in names]
+        if any(token in couple['members'] for couple in self.couples for token in members):
+            raise ValueError('이미 부부로 묶인 참가자가 있습니다.')
+        self.couples.append({'id': secrets.token_urlsafe(8), 'members': members})
+
+    def couple_board(self):
+        rows = []
+        for couple in self.couples:
+            members = [{'name': self.players[p]['name'], 'total': self.players[p]['total'],
+                        'submitted': p in self.answers} for p in couple['members']]
+            rows.append({'id': couple['id'], 'name': ' & '.join(m['name'] for m in members),
+                         'members': members, 'total': sum(m['total'] for m in members)})
+        return sorted(rows, key=lambda c: (-c['total'], c['name']))
+
     def advance(self):
         if self.phase=='lobby':
             if not self.players: raise ValueError('참가자가 필요합니다.')
             if self.pending: raise ValueError('대기 중인 입장 요청을 먼저 처리하세요.')
+            if self.couple_mode and not self.couples: raise ValueError('부부를 한 쌍 이상 묶으세요.')
             self.r = 0
             self.start_round()
             return
@@ -220,7 +246,18 @@ class Game:
         elif action=='remove':
             if self.phase!='lobby': raise ValueError('대기실에서만 참가자를 제거할 수 있습니다.')
             for p,v in list(self.players.items()):
-                if v['name']==data.get('name'): del self.players[p]; break
+                if v['name']==data.get('name'):
+                    del self.players[p]
+                    self.couples = [c for c in self.couples if p not in c['members']]
+                    break
+        elif action=='couple_mode':
+            if self.phase!='lobby': raise ValueError('대기실에서만 모드를 바꿀 수 있습니다.')
+            if type(data.get('enabled')) is not bool: raise ValueError('모드 값이 잘못되었습니다.')
+            self.couple_mode = data['enabled']
+        elif action=='pair': self.pair(data.get('names'))
+        elif action=='unpair':
+            if self.phase!='lobby': raise ValueError('대기실에서만 부부 묶음을 풀 수 있습니다.')
+            self.couples = [c for c in self.couples if c['id'] != data.get('couple')]
         elif action in ('approve', 'reject'):
             self.review(data.get('request'), action == 'approve')
         elif action=='reset': self.reset()
@@ -375,6 +412,11 @@ class Game:
                                       ANSWER_TIME_LIMIT if r['mode'] in TIMED_MODES else None}
                   for r in self.config['rounds']]
         data={'phase':self.phase,'title':self.config['title'],'rounds':rounds,'r':self.r,'q':self.q,'board':board,'count':len(self.answers),'history':self.rounds,'version':self.version,'me':{'name':me['name'],'budget':me['budget'],'submitted':token in self.answers,'answer':self.answers.get(token)} if me else None,'host':host}
+        data['subtitle'] = self.config.get('subtitle', '')
+        data['coupleMode'] = self.couple_mode
+        data['prizes'] = self.config.get('prizes', {}).get('couple' if self.couple_mode else 'solo', [])
+        if self.couple_mode:
+            data['couples'] = self.couple_board()
         if self.phase in ('ready', 'open', 'reveal'):
             r=self.round(); mode=r['mode']
             data.update({'mode':mode,'roundTitle':r['title'],'key':self.answer_key(token),
@@ -428,6 +470,13 @@ class Game:
 def load_config(path):
     c=json.loads(Path(path).read_text(encoding='utf-8'))
     if not isinstance(c.get('title'),str) or not c.get('rounds'): raise ValueError('게임 제목과 라운드가 필요합니다.')
+    if not isinstance(c.get('subtitle', ''), str): raise ValueError('부제는 문자열로 적어 주세요.')
+    prizes = c.get('prizes', {})
+    if (not isinstance(prizes, dict) or not set(prizes) <= {'solo', 'couple'}
+            or any(not isinstance(names, list) or len(names) > 3
+                   or any(not isinstance(name, str) or not name.strip() for name in names)
+                   for names in prizes.values())):
+        raise ValueError('상품은 solo와 couple에 1위부터 최대 3개까지 적어 주세요.')
     for r in c['rounds']:
         mode=r['mode']; assert mode in ('price','music','memory','stopwatch','unique','auction','person','drama','reaction') and r['questions'] and r['title']
         if 'drawCount' in r and (mode != 'drama' or type(r['drawCount']) is not int
@@ -495,6 +544,8 @@ def base_url(value):
 class StateFile:
     def __init__(self, path, config):
         self.path = path
+        # 부제와 상품 문구는 화면에만 쓰이므로 바꿔도 저장된 경기를 이어갈 수 있게 합니다.
+        config = {key: value for key, value in config.items() if key not in ('subtitle', 'prizes')}
         self.config_hash = self.hash_config(config)
         legacy_rounds = [{key: value for key, value in r.items() if key != 'practice'}
                          for r in config['rounds']]
@@ -628,7 +679,8 @@ class Handler(BaseHTTPRequestHandler):
         if token in game.pending:
             return {'access': 'pending', 'name': game.pending[token]['name']}
         if self.matches('X-Invite', game.invite):
-            return {'access': 'invite', 'phase': game.phase, 'title': game.config['title']}
+            return {'access': 'invite', 'phase': game.phase, 'title': game.config['title'],
+                    'subtitle': game.config.get('subtitle', '')}
         return None
 
     def may_update(self, path):

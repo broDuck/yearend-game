@@ -20,6 +20,7 @@ let playerToken=localStorage.getItem('champ-player')||'', state=null, lastSignat
 let photoFor='', photoBlob='';
 let youtubeKey='', localClip=null;
 let countdownEnd=null;
+let pairPick=[];
 let reaction=null;
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2});
@@ -82,7 +83,8 @@ async function poll(){
   countdownEnd=reportedEnd===null||countdownEnd===null||state?.key!==s.key?reportedEnd:Math.min(countdownEnd,reportedEnd);
   state=s;
   connection.textContent='';
-  const sig=JSON.stringify([s.mode==='person'?null:s.version,s.phase,s.key,s.board,s.me,s.pending,s.inviteUrl,s.access,s.name,s.person,role]);
+  if(s.title)document.title=s.title;
+  const sig=JSON.stringify([s.mode==='person'?null:s.version,s.phase,s.key,s.board,s.me,s.pending,s.inviteUrl,s.access,s.name,s.person,s.title,s.subtitle,s.prizes,s.coupleMode,s.couples,role]);
   if(sig!==lastSignature){lastSignature=sig;render();}
   paintCountdown();
   updateMusicPlayer(s);
@@ -126,8 +128,13 @@ function paintCountdown(){
 }
 function countdown(s){return s.answerTimeLeftMs!==undefined?'<div id="answer-countdown" role="timer"></div>':'';}
 function header(s){return `<div class="top"><div class="brand">2026 · YEAR END CHAMPIONSHIP</div><span class="pill">${role==='host'?'진행자':role==='screen'?'공용 화면':E(s.me?.name||'참가자')} · ${s.practice?'연습게임 · ':''}${E(phases[s.phase])}</span></div>`;}
-function prizes(){return '<div class="prizes"><div class="prize"><small>01 / WINNER</small><strong>100만 원</strong></div><div class="prize"><small>02 / RUNNER-UP</small><strong>SONY 헤드폰</strong></div><div class="prize"><small>03 / THIRD</small><strong>상품권 20만 원</strong></div></div>';}
-function hero(s){return `<div class="hero"><div class="eyebrow">THE FINAL SHOWDOWN</div><h1>${E(s.title)}</h1><div class="sub">${s.rounds.length}가지 종목 · 개인전 · 최종 우승자를 가려라</div></div>${prizes()}`;}
+const prizeLabels=['01 / WINNER','02 / RUNNER-UP','03 / THIRD'];
+function prizes(s){
+ if(!s.prizes.length)return '';
+ return `<div class="prizes" style="grid-template-columns:repeat(${s.prizes.length},1fr)">${s.prizes.map((name,i)=>`<div class="prize"><small>${prizeLabels[i]}</small><strong>${E(name)}</strong></div>`).join('')}</div>`;
+}
+function tagline(s){return s.subtitle?`<p class="tagline">${E(s.subtitle)}</p>`:'';}
+function hero(s){return `<div class="hero"><div class="eyebrow">THE FINAL SHOWDOWN</div><h1>${E(s.title)}</h1>${tagline(s)}<div class="sub">${s.rounds.length}가지 종목 · ${s.coupleMode?'부부 대항전':'개인전'} · 최종 우승${s.coupleMode?' 부부':'자'}를 가려라</div></div>${prizes(s)}`;}
 function rankedBoard(players){
  const ordered=[...players].sort((a,b)=>b.total-a.total);
  let leader=Infinity, rank=0;
@@ -136,9 +143,43 @@ function rankedBoard(players){
   return {...player,rank};
  });
 }
+function partnerOf(s,name){
+ const couple=s.couples.find(c=>c.members.some(m=>m.name===name));
+ return couple?.members.find(m=>m.name!==name).name;
+}
+function extras(s){return s.board.filter(p=>partnerOf(s,p.name)===undefined);}
+function coupleBoard(s){
+ const active=s.phase!=='finished';
+ const submitted=p=>s.phase==='open'&&p.submitted?'<span class="chip ok">제출</span>':'';
+ const rows=rankedBoard(s.couples).map(c=>`
+  <div class="score-row" data-rank-player="${E(c.id)}" data-rank-place="${c.rank}">
+   <div class="rank-position">
+    <span class="rank top${c.rank}">${String(c.rank).padStart(2,'0')}</span>
+    <span class="rank-shift" hidden></span>
+   </div>
+   <div class="name">${E(c.name)}
+    <div class="couple-members">${c.members.map(m=>`<span>${E(m.name)} ${fmt(m.total)}점${submitted(m)}</span>`).join('')}</div>
+   </div>
+   <div class="score-value"><span class="num">${fmt(c.total)}<span class="small">점</span></span></div>
+  </div>`).join('');
+ const others=extras(s);
+ return `<section class="panel"><h2>${active?'실시간 부부 순위':'부부 최종 점수'} <span class="small">${s.couples.length}쌍</span></h2>
+  <div class="score-list" data-rank-round="${active?s.r:''}" data-reveal-key="${s.phase==='reveal'?E(s.key):''}">${rows}</div>
+  ${others.length?`<div class="couple-extras"><span class="small">번외 · 부부 순위 제외</span>${others.map(p=>`<span>${E(p.name)} ${fmt(p.total)}점${submitted(p)}</span>`).join('')}</div>`:''}
+  ${active?'<div class="small" style="margin-top:12px">정답을 공개하면 두 사람의 점수를 더한 순위가 바로 바뀝니다.</div>':''}
+ </section>`;
+}
+function coupleChip(s,name){
+ const partner=partnerOf(s,name);
+ return partner===undefined?'<span class="chip">번외</span>':`<span class="chip ok">${E(partner)}님과 한 팀</span>`;
+}
 function board(s){
+ if(s.coupleMode&&s.phase!=='lobby')return coupleBoard(s);
+ return playerBoard(s);
+}
+function playerBoard(s){
  const active=s.r>=0&&s.phase!=='finished';
- const title=s.phase==='lobby'?'참가자':s.phase==='finished'?'최종 점수':'실시간 순위';
+ const title=s.phase==='lobby'?'참가자':s.phase==='finished'?(s.coupleMode?'개인 순위':'최종 점수'):'실시간 순위';
  const rows=rankedBoard(s.board).map(p=>`
   <div class="score-row" data-rank-player="${E(p.name)}" data-rank-place="${p.rank}">
    <div class="rank-position">
@@ -147,6 +188,7 @@ function board(s){
    </div>
    <div class="name">${E(p.name)}
     ${s.phase==='open'&&p.submitted?'<span class="chip ok">제출</span>':''}
+    ${s.coupleMode&&s.phase==='lobby'?coupleChip(s,p.name):''}
     ${s.phase==='lobby'&&role==='host'?`<button class="danger remove" data-name="${E(p.name)}" style="padding:3px 8px;min-height:28px;font-size:11px">제거</button>`:''}
    </div>
    <div class="score-value">
@@ -225,7 +267,7 @@ async function loadQr(inviteUrl){
 function entry(s){
  if(s.access==='pending')return `<section class="panel join center"><h2>진행자 승인 대기 중</h2><div class="big">${E(s.name)}</div><p class="muted">승인되면 자동으로 대기실에 입장합니다.</p></section>`;
  if(s.phase!=='lobby')return '<section class="panel join center"><h2>신규 입장이 마감되었습니다</h2><p class="muted">진행자에게 문의하세요.</p></section>';
- return `<section class="panel join"><h2>${E(s.title)}</h2><form id="joinform"><label class="field" for="nickname">닉네임</label><input id="nickname" name="nickname" maxlength="16" required autocomplete="off"><button class="full" type="submit">입장 요청</button></form></section>`;
+ return `<section class="panel join"><h2>${E(s.title)}</h2>${tagline(s)}<form id="joinform"><label class="field" for="nickname">닉네임</label><input id="nickname" name="nickname" maxlength="16" required autocomplete="off"><button class="full" type="submit">입장 요청</button></form></section>`;
 }
 function requests(s){
  return `<section class="panel"><h2>입장 요청 <span class="small">${s.pending.length}명</span></h2>${s.pending.length?s.pending.map(p=>`<div class="notice"><div class="name">${E(p.name)}</div><div class="actions"><button data-action="approve" data-request="${E(p.id)}" ${s.board.length>=12?'disabled':''}>승인</button><button class="danger" data-action="reject" data-request="${E(p.id)}">거절</button></div></div>`).join(''):'<p class="muted">대기 중인 입장 요청이 없습니다.</p>'}</section>`;
@@ -316,10 +358,22 @@ function playLocalClip(){
   if(localClip===clip){stopLocalClip();toast('음원 재생에 실패했습니다.');}
  });
 }
+function couplePanel(s){
+ const toggle=`<button id="couple-mode" class="secondary full" data-enabled="${!s.coupleMode}">${s.coupleMode?'개인전으로 바꾸기':'부부 모드 켜기'}</button>`;
+ if(!s.coupleMode)return `<section class="panel"><h2>경기 방식 <span class="small">개인전</span></h2><p class="muted">부부 모드에서는 두 사람의 점수를 더해 순위를 정합니다.</p>${toggle}</section>`;
+ const free=extras(s);
+ pairPick=pairPick.filter(name=>free.some(p=>p.name===name));
+ return `<section class="panel"><h2>경기 방식 <span class="small">부부 모드 · ${s.couples.length}쌍</span></h2>
+  ${s.couples.map(c=>`<div class="couple-row"><span class="name">${E(c.name)}</span><button class="danger unpair" data-couple="${E(c.id)}">풀기</button></div>`).join('')}
+  ${free.length?`<p class="muted">한 팀이 될 두 명을 고르세요. 묶지 않은 참가자는 번외로 참가합니다.</p>
+   <div class="choices">${free.map(p=>`<button type="button" class="choice ${pairPick.includes(p.name)?'selected':''}" data-pair="${E(p.name)}" aria-pressed="${pairPick.includes(p.name)}">${E(p.name)}</button>`).join('')}</div>
+   <button id="pair" class="full" ${pairPick.length===2?'':'disabled'}>부부로 묶기</button>`:`<p class="muted">${s.board.length?'모든 참가자를 묶었습니다.':'입장을 승인하면 여기에 이름이 나옵니다.'}</p>`}
+  ${toggle}</section>`;
+}
 function lobby(s){
- if(role==='player')return hero(s)+`<section class="panel join center"><h2>입장 완료!</h2><div class="big">${E(s.me.name)}</div><p class="muted">진행자가 시작하면 자동으로 이동합니다.</p><p class="small">현재 ${s.board.length}명 입장</p></section>`;
+ if(role==='player')return hero(s)+`<section class="panel join center"><h2>입장 완료!</h2><div class="big">${E(s.me.name)}</div>${s.coupleMode?`<p>${coupleChip(s,s.me.name)}</p>`:''}<p class="muted">진행자가 시작하면 자동으로 이동합니다.</p><p class="small">현재 ${s.board.length}명 입장</p></section>`;
  if(role==='screen')return hero(s)+board(s);
- return hero(s)+`<div class="grid"><div>${qr(s)}${requests(s)}<section class="panel"><h2>게임 진행</h2><p class="muted">입장 요청을 모두 처리하면 시작할 수 있습니다.</p><button data-action="advance" class="full" ${s.board.length&&!s.pending.length?'':'disabled'}>챔피언십 시작 →</button><button data-action="reset" class="danger full">대기실 초기화</button><p class="small"><a href="${E(s.screenPath)}" target="_blank" rel="noopener">공용 화면 열기</a></p></section></div>${board(s)}</div>`;
+ return hero(s)+`<div class="grid"><div>${qr(s)}${requests(s)}${couplePanel(s)}<section class="panel"><h2>게임 진행</h2><p class="muted">입장 요청을 모두 처리하${s.coupleMode?'고 부부를 한 쌍 이상 묶으':''}면 시작할 수 있습니다.</p><button data-action="advance" class="full" ${s.board.length&&!s.pending.length&&(!s.coupleMode||s.couples.length)?'':'disabled'}>챔피언십 시작 →</button><button data-action="reset" class="danger full">대기실 초기화</button><p class="small"><a href="${E(s.screenPath)}" target="_blank" rel="noopener">공용 화면 열기</a></p></section></div>${board(s)}</div>`;
 }
 function roundIntro(s){
  const round=s.rounds[s.r];
@@ -439,7 +493,14 @@ function activeControls(s){
  return '<div class="notice">진행자가 답변 접수를 시작할 때까지 기다려 주세요.</div>';
 }
 function active(s){if(role==='player'&&!s.me)return `<section class="panel center"><h2>이미 경기가 시작되었습니다.</h2><p class="muted">진행자에게 문의하세요.</p></section>`;if(s.mode==='person')return personRound(s);const main=`<section class="panel">${s.practice?'<div class="notice">연습게임 · 연습 점수는 순위에 반영되지 않습니다.</div>':''}${question(s)}${activeControls(s)}</section>${s.phase==='reveal'?result(s):''}`;return rounds(s)+(role==='player'?main+board(s):`<div class="grid"><div>${main}</div>${board(s)}</div>`);}
-function finished(s){const ranked=rankedBoard(s.board);const podium=ranked.filter(p=>p.rank<=3);const ties=new Set(podium.map(p=>p.rank)).size<podium.length;return hero(s)+`<section class="panel center"><div class="eyebrow">FINAL LEADERBOARD</div><h2 style="margin-top:12px">최종 순위</h2><div class="podium">${podium.map(p=>`<div class="winner"><div class="eyebrow">${p.rank}위</div><h3 style="margin:12px 0">${E(p.name)}</h3><div class="num">${fmt(p.total)}점</div></div>`).join('')}</div>${ties?'<p class="warn">상품 수상 순위가 동점입니다. 진행자가 타이브레이크를 진행하세요.</p>':''}</section>${board(s)}<section class="panel"><h2>라운드별 점수</h2>${s.history.map(r=>`<h3 style="margin-top:20px">${E(r.title)}</h3><div class="muted">${Object.entries(r.awards).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${E(n)} ${fmt(v)}점`).join(' · ')}</div>`).join('')}</section>${role==='host'?'<button id="export" class="secondary">결과 CSV 저장</button> <button data-action="reset" class="danger">새 게임</button>':''}`;}
+function roundScores(s,round){
+ const line=scores=>scores.sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${E(n)} ${fmt(v)}점`).join(' · ');
+ const players=line(Object.entries(round.awards));
+ if(!s.coupleMode)return `<div class="muted">${players}</div>`;
+ const couples=line(s.couples.map(c=>[c.name,c.members.reduce((sum,m)=>sum+(round.awards[m.name]??0),0)]));
+ return `<div>${couples}</div><div class="small">개인: ${players}</div>`;
+}
+function finished(s){const ranked=rankedBoard(s.coupleMode?s.couples:s.board);const podium=ranked.filter(p=>p.rank<=3);const contested=ranked.filter(p=>p.rank<=(s.prizes.length||1));const ties=new Set(contested.map(p=>p.rank)).size<contested.length;return hero(s)+`<section class="panel center"><div class="eyebrow">FINAL LEADERBOARD</div><h2 style="margin-top:12px">${s.coupleMode?'부부 ':''}최종 순위</h2><div class="podium">${podium.map(p=>`<div class="winner"><div class="eyebrow">${p.rank}위</div><h3 style="margin:12px 0">${E(p.name)}</h3><div class="num">${fmt(p.total)}점</div></div>`).join('')}</div>${ties?`<p class="warn">${s.prizes.length?'상품 수상 순위가':'1위가'} 동점입니다. 진행자가 타이브레이크를 진행하세요.</p>`:''}</section>${board(s)}${s.coupleMode?playerBoard(s):''}<section class="panel"><h2>라운드별 점수</h2>${s.history.map(r=>`<h3 style="margin-top:20px">${E(r.title)}</h3>${roundScores(s,r)}`).join('')}</section>${role==='host'?'<button id="export" class="secondary">결과 CSV 저장</button> <button data-action="reset" class="danger">새 게임</button>':''}`;}
 function render(){const s=state;if(!s)return;const old=$('#answer'),nick=$('#nickname');const keep=old&&renderKey===s.key?{v:old.value,focus:document.activeElement===old}:null,kn=nick?{v:nick.value,focus:document.activeElement===nick}:null;
  const keepReactionFocus=renderKey===s.key&&document.activeElement?.id==='reaction-tap';
  const previousRanks=captureRanks(s);
@@ -459,8 +520,12 @@ app.addEventListener('pointerdown',e=>{
  if(e.isPrimary&&e.button===0&&e.target.closest('#reaction-tap'))recordReaction();
 });
 app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
- if(b.dataset.action){const action=b.dataset.action;if(action==='reset'&&!confirm('모든 참가자와 점수를 초기화하고 새 초대 QR을 발급하시겠습니까?'))return;if(action==='close'){const person=state.mode==='person';const missing=person?state.board.length-state.person.finished:submissionTarget(state)-state.count;if(missing>0&&timeLeft()!==0&&!confirm(person?`${missing}명이 아직 도전 중입니다. 마감할까요?`:`${missing}명이 아직 제출하지 않았습니다. 마감할까요?`))return;}act(()=>api('/api/host',{action,request:b.dataset.request}));}
+ if(b.dataset.action){const action=b.dataset.action;if(action==='reset'&&!confirm('모든 참가자와 점수를 초기화하고 새 초대 QR을 발급하시겠습니까?'))return;if(action==='advance'&&state.phase==='lobby'&&state.coupleMode){const others=extras(state);if(others.length&&!confirm(`${others.map(p=>p.name).join(', ')}님은 번외로 참가하고 부부 순위에서 빠집니다. 시작할까요?`))return;}if(action==='close'){const person=state.mode==='person';const missing=person?state.board.length-state.person.finished:submissionTarget(state)-state.count;if(missing>0&&timeLeft()!==0&&!confirm(person?`${missing}명이 아직 도전 중입니다. 마감할까요?`:`${missing}명이 아직 제출하지 않았습니다. 마감할까요?`))return;}act(()=>api('/api/host',{action,request:b.dataset.request}));}
  else if(b.classList.contains('remove'))act(()=>api('/api/host',{action:'remove',name:b.dataset.name}));
+ else if(b.id==='couple-mode')act(()=>api('/api/host',{action:'couple_mode',enabled:b.dataset.enabled==='true'}));
+ else if(b.classList.contains('unpair'))act(()=>api('/api/host',{action:'unpair',couple:b.dataset.couple}));
+ else if(b.dataset.pair){const name=b.dataset.pair;pairPick=pairPick.includes(name)?pairPick.filter(n=>n!==name):[...pairPick,name].slice(-2);render();}
+ else if(b.id==='pair')act(()=>api('/api/host',{action:'pair',names:pairPick}));
  else if(b.dataset.choice){const v=b.dataset.choice;if(selected.has(v))selected.delete(v);else selected.add(v);b.classList.toggle('selected',selected.has(v));$('#memorysubmit').textContent=`${selected.size}개 선택 · 제출`;}
  else if(b.id==='memorysubmit')submit([...selected]);
  else if(b.id==='person-pass')submit(null,true);
@@ -471,7 +536,7 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  else if(b.id==='reaction-retry')submit(reaction.value);
  else if(b.id==='copyurl'){const inviteUrl=state.inviteUrl;if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(inviteUrl).then(()=>toast('주소 복사 완료')).catch(()=>prompt('초대 주소',inviteUrl));else prompt('초대 주소',inviteUrl);}
  else if(b.id==='playaudio'&&(audioFile||state.hostAudio))playLocalClip();
- else if(b.id==='export'){const s=state;const csv=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';const rows=[['이름','누적점수',...s.history.map(r=>r.title)],...s.board.map(p=>[p.name,p.total,...s.history.map(r=>r.awards[p.name]??0)])];const u=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='yearend-results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+ else if(b.id==='export'){const s=state;const csv=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';const couple=p=>{const c=s.couples.find(c=>c.members.some(m=>m.name===p.name));return c?[c.name,c.total]:['번외',''];};const rows=[['이름','누적점수',...s.history.map(r=>r.title),...(s.coupleMode?['부부','부부 합계']:[])],...s.board.map(p=>[p.name,p.total,...s.history.map(r=>r.awards[p.name]??0),...(s.coupleMode?couple(p):[])])];const u=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='yearend-results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 });
 app.addEventListener('change',e=>{if(e.target.id==='audiofile'){audioFile=e.target.files[0];$('#playaudio').disabled=!audioFile;}});
 poll();setInterval(poll,700);setInterval(paintCountdown,100);
