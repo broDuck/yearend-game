@@ -9,8 +9,8 @@ ROOT=Path(__file__).resolve().parent
 IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 STANDARD_RANK_POINTS = (3, 2, 1)
 MUSIC_STAGES = ((1, 3), (2, 2), (5, 1))
-ANSWER_TIME_LIMIT = 10
-TIMED_MODES = {'price', 'music', 'unique', 'auction', 'drama'}
+ANSWER_TIME_LIMITS = {'price': 10, 'music': 10, 'unique': 10, 'auction': 10, 'drama': 20}
+CLUE_POINT_CUT = 1
 PERSON_TIME_LIMIT = 60
 PERSON_PASS_LIMIT = 3
 PERSON_QUESTION_LIMIT = 25
@@ -18,6 +18,15 @@ PERSON_PRACTICE_TIME_LIMIT = 15
 
 def norm(s):
     return re.sub(r'[^\w]', '', unicodedata.normalize('NFKC',str(s)).casefold())
+def drama_clue(question):
+    """초성 중 가운데 한 글자를 공개할 위치와 글자. 제목이 짧거나 초성과 글자 수가 다르면 None."""
+    title = [c for c in unicodedata.normalize('NFC', question['answers'][0]) if c.isalnum()]
+    spots = [i for i, c in enumerate(question['prompt']) if c.isalnum()]
+    syllables = [i for i, c in enumerate(title) if '가' <= c <= '힣']
+    if len(title) != len(spots) or len(syllables) < 3:
+        return None
+    middle = syllables[len(syllables) // 2]
+    return {'index': spots[middle], 'letter': title[middle]}
 def finite_number(v):
     if isinstance(v,bool): raise ValueError('숫자를 입력하세요.')
     n=float(v)
@@ -39,6 +48,10 @@ def question_points(question, mode=None):
     if mode == 'music':
         return MUSIC_STAGES[0][1]
     return question.get('points', question.get('reward', 1))
+
+
+def clue_points(question):
+    return max(1, question_points(question) - CLUE_POINT_CUT)
 
 
 def top_places(scores, limit):
@@ -67,7 +80,7 @@ class Game:
     state_fields = (*legacy_fields, 'invite', 'screen', 'pending',
                     'music_stage', 'music_awards', 'music_submissions', 'answer_deadline',
                     'person_order', 'person_runs', 'practice', 'drama_order',
-                    'couple_mode', 'couples')
+                    'couple_mode', 'couples', 'after_clue')
 
     def __init__(self,config):
         self.lock=threading.RLock(); self.host=secrets.token_urlsafe(24); self.config=config
@@ -100,12 +113,20 @@ class Game:
         self.music_stage = 0
         self.music_awards = {}
         self.music_submissions = {}
+        self.after_clue = []
     def round(self): return self.config['rounds'][self.r]
     def question(self):
         if self.practice:
             return self.round()['practice']
         index = self.drama_order[self.q] if self.drama_order else self.q
         return self.round()['questions'][index]
+    def open_clue(self):
+        """드라마 답변 시간이 절반 지났을 때의 힌트. 공개 전이거나 힌트가 없으면 None."""
+        if self.phase != 'open' or self.round()['mode'] != 'drama' or self.answer_deadline is None:
+            return None
+        if time.time() < self.answer_deadline - ANSWER_TIME_LIMITS['drama'] / 2:
+            return None
+        return drama_clue(self.question())
     def answer_key(self, token=''):
         key = f'{self.r}:practice' if self.practice else f'{self.r}:{self.q}'
         mode = self.round()['mode']
@@ -238,7 +259,7 @@ class Game:
             if self.phase!='ready': raise ValueError('준비 상태에서만 시작할 수 있습니다.')
             self.phase='open'; self.opened=time.time()
             mode = self.round()['mode']
-            limit = self.person_limits()[2] if mode == 'person' else ANSWER_TIME_LIMIT if mode in TIMED_MODES else None
+            limit = self.person_limits()[2] if mode == 'person' else ANSWER_TIME_LIMITS.get(mode)
             self.answer_deadline = self.opened + limit if limit else None
         elif action=='close':
             if self.phase!='open': raise ValueError('답변 접수 중에만 마감할 수 있습니다.')
@@ -295,6 +316,7 @@ class Game:
             if not isinstance(value, str) or not 1 <= len(value.strip()) <= 120:
                 raise ValueError('곡 제목을 입력하세요.' if mode == 'music' else '드라마 제목을 입력하세요.')
             value=value.strip()
+            if self.open_clue(): self.after_clue.append(pid)
         self.answers[pid]=value; self.version+=1
 
     def submit_person(self, pid, value, skip):
@@ -332,8 +354,9 @@ class Game:
             return
         if mode == 'drama':
             accepted = {norm(title) for title in q['answers']}
-            gains = {p: question_points(q) for p, title in ans.items() if norm(title) in accepted}
-            detail = {p: '정답' if p in gains else '오답' for p in ans}
+            gains = {p: clue_points(q) if p in self.after_clue else question_points(q)
+                     for p, title in ans.items() if norm(title) in accepted}
+            detail = {p: '오답' if p not in gains else '힌트 뒤 정답' if p in self.after_clue else '정답' for p in ans}
             self.reveal(q['answers'][0], ans, gains, detail)
             if 'revealImage' in q:
                 self.result['image'] = q['revealImage']
@@ -408,8 +431,7 @@ class Game:
                    'count': min(PERSON_QUESTION_LIMIT, len(person_pool(r))) if r['mode']=='person' else r.get('drawCount', len(r['questions'])),
                    'maxPoints': min(PERSON_QUESTION_LIMIT, len(person_pool(r))) if r['mode']=='person' else
                                 sum(sorted((question_points(q, r['mode']) for q in r['questions']), reverse=True)[:r.get('drawCount')]),
-                   'answerTimeLimit': PERSON_TIME_LIMIT if r['mode']=='person' else
-                                      ANSWER_TIME_LIMIT if r['mode'] in TIMED_MODES else None}
+                   'answerTimeLimit': PERSON_TIME_LIMIT if r['mode']=='person' else ANSWER_TIME_LIMITS.get(r['mode'])}
                   for r in self.config['rounds']]
         data={'phase':self.phase,'title':self.config['title'],'rounds':rounds,'r':self.r,'q':self.q,'board':board,'count':len(self.answers),'history':self.rounds,'version':self.version,'me':{'name':me['name'],'budget':me['budget'],'submitted':token in self.answers,'answer':self.answers.get(token)} if me else None,'host':host}
         data['subtitle'] = self.config.get('subtitle', '')
@@ -443,6 +465,11 @@ class Game:
             if mode == 'drama' and self.phase == 'ready':
                 question['prompt'] = '답변 접수를 시작하면 초성이 공개됩니다.'
                 question.pop('hint', None)
+            if mode == 'drama' and drama_clue(q):
+                question['cluePoints'] = clue_points(q)
+                clue = self.open_clue()
+                if clue:
+                    question['clue'] = clue
             awards = rank_points(q, mode)
             if awards:
                 question['rankPoints'] = awards
