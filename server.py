@@ -56,7 +56,7 @@ def clue_points(question):
     return max(1, question_points(question) - CLUE_POINT_CUT)
 
 
-def top_places(scores, limit):
+def rank_places(scores):
     places = {}
     previous = None
     for index, player in enumerate(sorted(scores, key=scores.get, reverse=True), 1):
@@ -64,8 +64,6 @@ def top_places(scores, limit):
         if previous is None or not math.isclose(score, previous, rel_tol=0, abs_tol=1e-8):
             rank = index
             previous = score
-        if rank > limit:
-            break
         places[player] = rank
     return places
 
@@ -350,6 +348,7 @@ class Game:
         q = self.question()
         ans = self.answers
         scores = {}
+        merit = {}
         detail = {}
         if mode == 'music':
             self.close_music(q)
@@ -384,7 +383,7 @@ class Game:
                 if not self.practice:
                     self.players[p]['budget'] -= v
                 detail[p] = '낙찰' if p in winners else '미낙찰'
-            self.reveal(correct, ans, dict.fromkeys(winners, question_points(q)), detail)
+            self.reveal(correct, ans, dict.fromkeys(winners, question_points(q)), detail, merit=ans)
             return
         elif mode=='memory':
             correct = q['items']
@@ -392,14 +391,16 @@ class Game:
             for p, v in ans.items():
                 hit = len(set(v) & keys)
                 wrong = len(set(v) - keys)
+                merit[p] = hit - wrong
                 if hit > wrong:
                     scores[p] = hit - wrong
                 detail[p] = f'정답 {hit}개 / 오답 {wrong}개'
         awards = rank_points(q, mode)
-        places = top_places(scores, len(awards))
+        places = rank_places(scores)
         for p, rank in places.items():
             detail[p] = f'{rank}위 / {detail[p]}'
-        self.reveal(correct, ans, {p: awards[rank - 1] for p, rank in places.items()}, detail)
+        gains = {p: awards[rank - 1] for p, rank in places.items() if rank <= len(awards)}
+        self.reveal(correct, ans, gains, detail, places, merit)
 
     def close_music(self, question):
         accepted = {norm(answer) for answer in question['answers']}
@@ -420,13 +421,16 @@ class Game:
                   for p in self.music_submissions}
         self.reveal(question['answers'][0], self.music_submissions, gains, detail)
 
-    def reveal(self, correct, answers, awarded, detail):
+    def reveal(self, correct, answers, awarded, detail, places={}, merit={}):
         gains = {p: awarded.get(p, 0) for p in self.players}
+        # 순위가 있는 사람, 받은 점수, 답을 낸 사람, 결과가 나은 사람 순서로 보여 줍니다.
+        order = sorted(self.players, key=lambda p: (
+            places.get(p, math.inf), -gains[p], p not in answers, -merit.get(p, 0)))
         if not self.practice:
             for p, gain in gains.items():
                 self.raw[p] += gain
                 self.players[p]['total'] += gain
-        self.result={'correct':correct,'rows':[{'name':v['name'],'answer':answers.get(p),'gain':gains[p],'detail':detail.get(p,'미제출'),'raw':self.raw[p]} for p,v in self.players.items()]}; self.result['rows'].sort(key=lambda v:v['gain'],reverse=True); self.phase='reveal'
+        self.result={'correct':correct,'rows':[{'name':v['name'],'answer':answers.get(p),'gain':gains[p],'detail':detail.get(p,'미제출'),'raw':self.raw[p]} for p in order for v in (self.players[p],)]}; self.phase='reveal'
     def state(self,token='',host=False):
         me=self.players.get(token); board=sorted([{'name':v['name'],'total':v['total'],'raw':self.raw.get(p,0),'submitted':p in self.answers} for p,v in self.players.items()],key=lambda p:(-p['total'],p['name']))
         rounds = [{'title': r['title'], 'mode': r['mode'], 'hasPractice': 'practice' in r,
