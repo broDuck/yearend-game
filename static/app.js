@@ -127,7 +127,7 @@ function paintCountdown(){
  }
 }
 function countdown(s){return s.answerTimeLeftMs!==undefined?'<div id="answer-countdown" role="timer"></div>':'';}
-function header(s){return `<div class="top"><div class="brand">2026 · YEAR END CHAMPIONSHIP</div><span class="pill">${role==='host'?'진행자':role==='screen'?'공용 화면':E(s.me?.name||'참가자')} · ${s.practice?'연습게임 · ':''}${E(phases[s.phase])}</span></div>`;}
+function header(s){return `<div class="top"><div class="brand">우리집 송년회</div><span class="pill">${role==='host'?'진행자':role==='screen'?'공용 화면':E(s.me?.name||'참가자')} · ${s.practice?'연습게임 · ':''}${E(phases[s.phase])}</span></div>`;}
 const prizeLabels=['01 / WINNER','02 / RUNNER-UP','03 / THIRD'];
 function prizes(s){
  if(!s.prizes.length)return '';
@@ -505,7 +505,7 @@ function render(){const s=state;if(!s)return;const old=$('#answer'),nick=$('#nic
  const keepReactionFocus=renderKey===s.key&&document.activeElement?.id==='reaction-tap';
  const previousRanks=captureRanks(s);
  const view={lobby,round_intro:roundIntro,finished}[s.phase]||active;
- app.innerHTML=(s.access?entry(s):header(s)+view(s))+'<div class="footer">YEAR END CHAMPIONSHIP · LOCAL PARTY EDITION</div>';
+ app.innerHTML=(s.access?entry(s):header(s)+view(s))+'<div class="footer">우리집 송년회</div>';
  showRankMovement(previousRanks);
  renderKey=s.key;const input=$('#answer'), n=$('#nickname');if(input&&keep){input.value=keep.v;if(keep.focus)input.focus();}if(n&&kn){n.value=kn.v;if(kn.focus)n.focus();}
  if(keepReactionFocus)$('#reaction-tap')?.focus({preventScroll:true});
