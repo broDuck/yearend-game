@@ -22,6 +22,7 @@ let youtubeKey='', localClip=null;
 let countdownEnd=null;
 let pairPick=[];
 let reaction=null;
+let pressedAt=null;
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2});
 const phases={lobby:'참가자 입장',round_intro:'라운드 안내',ready:'문제 준비',open:'답변 접수 중',reveal:'정답 공개',finished:'경기 종료'};
@@ -85,7 +86,7 @@ async function poll(){
   connection.textContent='';
   if(s.title)document.title=s.title;
   const sig=JSON.stringify([s.mode==='person'?null:s.version,s.phase,s.key,s.board,s.me,s.pending,s.inviteUrl,s.access,s.name,s.person,s.title,s.subtitle,s.prizes,s.coupleMode,s.couples,role]);
-  if(sig!==lastSignature&&!typing(s)){lastSignature=sig;render();}
+  if(sig!==lastSignature&&!typing(s)&&!pressing()){lastSignature=sig;render();}
   paintClue(s);
   paintCountdown();
   updateMusicPlayer(s);
@@ -131,6 +132,8 @@ function paintCountdown(){
 function typing(s){
  return s.phase==='open'&&s.answerTimeLeftMs!==0&&s.key===renderKey&&!!s.me&&!s.me.submitted&&document.activeElement?.id==='answer';
 }
+// 손가락이 버튼에 닿아 있는 사이에 화면을 다시 그리면 그 누름이 사라지므로, 뗄 때까지 미룬다.
+function pressing(){return pressedAt!==null&&performance.now()-pressedAt<1000;}
 function promptHtml(q){
  if(!q.clue)return E(q.prompt);
  const {index,letter}=q.clue;
@@ -533,7 +536,9 @@ async function submit(value,skip=false){
  await act(()=>api('/api/answer',{key:state.key,value,pass:skip}));
 }
 app.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='joinform'){const name=$('#nickname').value;act(async()=>{const r=await api('/api/join',{name});playerToken=r.token;localStorage.setItem('champ-player',playerToken);});}else if(e.target.id==='answerform'){const input=$('#answer');const v=input.value;if(v.trim())submit(input.type==='text'?v:Number(v));}});
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{pressedAt=null;});
 app.addEventListener('pointerdown',e=>{
+ pressedAt=performance.now();
  if(e.isPrimary&&e.button===0&&e.target.closest('#reaction-tap'))recordReaction();
 });
 app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
