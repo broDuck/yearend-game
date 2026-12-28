@@ -1,5 +1,6 @@
 {
   "title": "100만 원의 주인공",
+  "prizes": {"solo":["100만 원", "SONY 헤드폰", "상품권 20만 원"], "couple":[]},
   "rounds": [
     {"title":"가격을 맞혀라", "mode":"price",
      "practice":{"prompt":"가상 상점에서 판매하는 500mL 보온병의 가격은?", "hint":"연습용으로 정한 판매가입니다.", "answer":12900},
