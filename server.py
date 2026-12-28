@@ -412,6 +412,7 @@ class Game:
                                       ANSWER_TIME_LIMIT if r['mode'] in TIMED_MODES else None}
                   for r in self.config['rounds']]
         data={'phase':self.phase,'title':self.config['title'],'rounds':rounds,'r':self.r,'q':self.q,'board':board,'count':len(self.answers),'history':self.rounds,'version':self.version,'me':{'name':me['name'],'budget':me['budget'],'submitted':token in self.answers,'answer':self.answers.get(token)} if me else None,'host':host}
+        data['subtitle'] = self.config.get('subtitle', '')
         data['coupleMode'] = self.couple_mode
         data['prizes'] = self.config.get('prizes', {}).get('couple' if self.couple_mode else 'solo', [])
         if self.couple_mode:
@@ -469,6 +470,7 @@ class Game:
 def load_config(path):
     c=json.loads(Path(path).read_text(encoding='utf-8'))
     if not isinstance(c.get('title'),str) or not c.get('rounds'): raise ValueError('게임 제목과 라운드가 필요합니다.')
+    if not isinstance(c.get('subtitle', ''), str): raise ValueError('부제는 문자열로 적어 주세요.')
     prizes = c.get('prizes', {})
     if (not isinstance(prizes, dict) or not set(prizes) <= {'solo', 'couple'}
             or any(not isinstance(names, list) or len(names) > 3
@@ -542,8 +544,8 @@ def base_url(value):
 class StateFile:
     def __init__(self, path, config):
         self.path = path
-        # 상품 문구는 화면에만 쓰이므로 바꿔도 저장된 경기를 이어갈 수 있게 합니다.
-        config = {key: value for key, value in config.items() if key != 'prizes'}
+        # 부제와 상품 문구는 화면에만 쓰이므로 바꿔도 저장된 경기를 이어갈 수 있게 합니다.
+        config = {key: value for key, value in config.items() if key not in ('subtitle', 'prizes')}
         self.config_hash = self.hash_config(config)
         legacy_rounds = [{key: value for key, value in r.items() if key != 'practice'}
                          for r in config['rounds']]
@@ -677,7 +679,8 @@ class Handler(BaseHTTPRequestHandler):
         if token in game.pending:
             return {'access': 'pending', 'name': game.pending[token]['name']}
         if self.matches('X-Invite', game.invite):
-            return {'access': 'invite', 'phase': game.phase, 'title': game.config['title']}
+            return {'access': 'invite', 'phase': game.phase, 'title': game.config['title'],
+                    'subtitle': game.config.get('subtitle', '')}
         return None
 
     def may_update(self, path):

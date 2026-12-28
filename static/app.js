@@ -133,7 +133,8 @@ function prizes(s){
  if(!s.prizes.length)return '';
  return `<div class="prizes" style="grid-template-columns:repeat(${s.prizes.length},1fr)">${s.prizes.map((name,i)=>`<div class="prize"><small>${prizeLabels[i]}</small><strong>${E(name)}</strong></div>`).join('')}</div>`;
 }
-function hero(s){return `<div class="hero"><div class="eyebrow">THE FINAL SHOWDOWN</div><h1>${E(s.title)}</h1><div class="sub">${s.rounds.length}가지 종목 · ${s.coupleMode?'부부 대항전':'개인전'} · 최종 우승${s.coupleMode?' 부부':'자'}를 가려라</div></div>${prizes(s)}`;}
+function tagline(s){return s.subtitle?`<p class="tagline">${E(s.subtitle)}</p>`:'';}
+function hero(s){return `<div class="hero"><div class="eyebrow">THE FINAL SHOWDOWN</div><h1>${E(s.title)}</h1>${tagline(s)}<div class="sub">${s.rounds.length}가지 종목 · ${s.coupleMode?'부부 대항전':'개인전'} · 최종 우승${s.coupleMode?' 부부':'자'}를 가려라</div></div>${prizes(s)}`;}
 function rankedBoard(players){
  const ordered=[...players].sort((a,b)=>b.total-a.total);
  let leader=Infinity, rank=0;
@@ -266,7 +267,7 @@ async function loadQr(inviteUrl){
 function entry(s){
  if(s.access==='pending')return `<section class="panel join center"><h2>진행자 승인 대기 중</h2><div class="big">${E(s.name)}</div><p class="muted">승인되면 자동으로 대기실에 입장합니다.</p></section>`;
  if(s.phase!=='lobby')return '<section class="panel join center"><h2>신규 입장이 마감되었습니다</h2><p class="muted">진행자에게 문의하세요.</p></section>';
- return `<section class="panel join"><h2>${E(s.title)}</h2><form id="joinform"><label class="field" for="nickname">닉네임</label><input id="nickname" name="nickname" maxlength="16" required autocomplete="off"><button class="full" type="submit">입장 요청</button></form></section>`;
+ return `<section class="panel join"><h2>${E(s.title)}</h2>${tagline(s)}<form id="joinform"><label class="field" for="nickname">닉네임</label><input id="nickname" name="nickname" maxlength="16" required autocomplete="off"><button class="full" type="submit">입장 요청</button></form></section>`;
 }
 function requests(s){
  return `<section class="panel"><h2>입장 요청 <span class="small">${s.pending.length}명</span></h2>${s.pending.length?s.pending.map(p=>`<div class="notice"><div class="name">${E(p.name)}</div><div class="actions"><button data-action="approve" data-request="${E(p.id)}" ${s.board.length>=12?'disabled':''}>승인</button><button class="danger" data-action="reject" data-request="${E(p.id)}">거절</button></div></div>`).join(''):'<p class="muted">대기 중인 입장 요청이 없습니다.</p>'}</section>`;
