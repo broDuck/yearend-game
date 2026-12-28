@@ -84,7 +84,7 @@ async function poll(){
   state=s;
   connection.textContent='';
   if(s.title)document.title=s.title;
-  const sig=JSON.stringify([s.mode==='person'?null:s.version,s.phase,s.key,s.board,s.me,s.pending,s.inviteUrl,s.access,s.name,s.person,role]);
+  const sig=JSON.stringify([s.mode==='person'?null:s.version,s.phase,s.key,s.board,s.me,s.pending,s.inviteUrl,s.access,s.name,s.person,s.title,s.subtitle,s.prizes,s.coupleMode,s.couples,role]);
   if(sig!==lastSignature){lastSignature=sig;render();}
   paintCountdown();
   updateMusicPlayer(s);
@@ -500,7 +500,7 @@ function roundScores(s,round){
  const couples=line(s.couples.map(c=>[c.name,c.members.reduce((sum,m)=>sum+(round.awards[m.name]??0),0)]));
  return `<div>${couples}</div><div class="small">개인: ${players}</div>`;
 }
-function finished(s){const ranked=rankedBoard(s.coupleMode?s.couples:s.board);const podium=ranked.filter(p=>p.rank<=3);const ties=new Set(podium.map(p=>p.rank)).size<podium.length;return hero(s)+`<section class="panel center"><div class="eyebrow">FINAL LEADERBOARD</div><h2 style="margin-top:12px">${s.coupleMode?'부부 ':''}최종 순위</h2><div class="podium">${podium.map(p=>`<div class="winner"><div class="eyebrow">${p.rank}위</div><h3 style="margin:12px 0">${E(p.name)}</h3><div class="num">${fmt(p.total)}점</div></div>`).join('')}</div>${ties?'<p class="warn">상품 수상 순위가 동점입니다. 진행자가 타이브레이크를 진행하세요.</p>':''}</section>${board(s)}${s.coupleMode?playerBoard(s):''}<section class="panel"><h2>라운드별 점수</h2>${s.history.map(r=>`<h3 style="margin-top:20px">${E(r.title)}</h3>${roundScores(s,r)}`).join('')}</section>${role==='host'?'<button id="export" class="secondary">결과 CSV 저장</button> <button data-action="reset" class="danger">새 게임</button>':''}`;}
+function finished(s){const ranked=rankedBoard(s.coupleMode?s.couples:s.board);const podium=ranked.filter(p=>p.rank<=3);const contested=ranked.filter(p=>p.rank<=(s.prizes.length||1));const ties=new Set(contested.map(p=>p.rank)).size<contested.length;return hero(s)+`<section class="panel center"><div class="eyebrow">FINAL LEADERBOARD</div><h2 style="margin-top:12px">${s.coupleMode?'부부 ':''}최종 순위</h2><div class="podium">${podium.map(p=>`<div class="winner"><div class="eyebrow">${p.rank}위</div><h3 style="margin:12px 0">${E(p.name)}</h3><div class="num">${fmt(p.total)}점</div></div>`).join('')}</div>${ties?`<p class="warn">${s.prizes.length?'상품 수상 순위가':'1위가'} 동점입니다. 진행자가 타이브레이크를 진행하세요.</p>`:''}</section>${board(s)}${s.coupleMode?playerBoard(s):''}<section class="panel"><h2>라운드별 점수</h2>${s.history.map(r=>`<h3 style="margin-top:20px">${E(r.title)}</h3>${roundScores(s,r)}`).join('')}</section>${role==='host'?'<button id="export" class="secondary">결과 CSV 저장</button> <button data-action="reset" class="danger">새 게임</button>':''}`;}
 function render(){const s=state;if(!s)return;const old=$('#answer'),nick=$('#nickname');const keep=old&&renderKey===s.key?{v:old.value,focus:document.activeElement===old}:null,kn=nick?{v:nick.value,focus:document.activeElement===nick}:null;
  const keepReactionFocus=renderKey===s.key&&document.activeElement?.id==='reaction-tap';
  const previousRanks=captureRanks(s);
@@ -525,7 +525,7 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  else if(b.id==='couple-mode')act(()=>api('/api/host',{action:'couple_mode',enabled:b.dataset.enabled==='true'}));
  else if(b.classList.contains('unpair'))act(()=>api('/api/host',{action:'unpair',couple:b.dataset.couple}));
  else if(b.dataset.pair){const name=b.dataset.pair;pairPick=pairPick.includes(name)?pairPick.filter(n=>n!==name):[...pairPick,name].slice(-2);render();}
- else if(b.id==='pair'){const names=pairPick;pairPick=[];act(()=>api('/api/host',{action:'pair',names}));}
+ else if(b.id==='pair')act(()=>api('/api/host',{action:'pair',names:pairPick}));
  else if(b.dataset.choice){const v=b.dataset.choice;if(selected.has(v))selected.delete(v);else selected.add(v);b.classList.toggle('selected',selected.has(v));$('#memorysubmit').textContent=`${selected.size}개 선택 · 제출`;}
  else if(b.id==='memorysubmit')submit([...selected]);
  else if(b.id==='person-pass')submit(null,true);
